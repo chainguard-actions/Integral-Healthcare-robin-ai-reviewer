@@ -20,7 +20,62 @@ main() {
   local git_provider git_token github_token ai_provider ai_api_key ai_model ai_max_tokens max_diff_bytes chunk_threshold_bytes prompt_override prompt_file review_mode github_api_url files_to_ignore
   local open_ai_api_key gpt_model_name  # Legacy parameters
 
-  eval "$(docpars -h "$(grep "^##?" "${BASH_SOURCE[0]}" | cut -c 5-)" : "$@")"
+  git_provider="" git_token="" github_token="" ai_provider="" ai_api_key="" ai_model=""
+  ai_max_tokens="" max_diff_bytes="" chunk_threshold_bytes="" prompt_override="" prompt_file=""
+  review_mode="" github_api_url="" files_to_ignore="" open_ai_api_key="" gpt_model_name=""
+
+  # Parse arguments directly (no eval) so user-controlled values can never be
+  # interpreted as shell code.
+  local arg name value
+  while [[ $# -gt 0 ]]; do
+    arg="$1"
+    shift
+    case "$arg" in
+      -h|--help)
+        grep "^##?" "${BASH_SOURCE[0]}" | cut -c 5-
+        exit 0
+        ;;
+      --*=*)
+        name="${arg%%=*}"
+        value="${arg#*=}"
+        ;;
+      --*)
+        name="$arg"
+        if [[ $# -eq 0 ]]; then
+          echo "Option $name requires a value" >&2
+          exit 1
+        fi
+        value="$1"
+        shift
+        ;;
+      *)
+        echo "Unexpected argument: $arg" >&2
+        exit 1
+        ;;
+    esac
+    case "$name" in
+      --git_provider) git_provider="$value" ;;
+      --git_token) git_token="$value" ;;
+      --github_token) github_token="$value" ;;
+      --ai_provider) ai_provider="$value" ;;
+      --ai_api_key) ai_api_key="$value" ;;
+      --ai_model) ai_model="$value" ;;
+      --ai_max_tokens) ai_max_tokens="$value" ;;
+      --max_diff_bytes) max_diff_bytes="$value" ;;
+      --chunk_threshold_bytes) chunk_threshold_bytes="$value" ;;
+      --prompt_override) prompt_override="$value" ;;
+      --prompt_file) prompt_file="$value" ;;
+      --review_mode) review_mode="$value" ;;
+      --github_api_url) github_api_url="$value" ;;
+      --files_to_ignore) files_to_ignore="$value" ;;
+      --open_ai_api_key) open_ai_api_key="$value" ;;
+      --gpt_model_name) gpt_model_name="$value" ;;
+      *)
+        echo "Unknown option: $name" >&2
+        exit 1
+        ;;
+    esac
+  done
 
   # Prefer secrets passed via env (so they don't show up in `ps` or be
   # echoed back into workflow logs). Fall back to CLI flags so the
@@ -128,6 +183,15 @@ main() {
   # responses (future work). 0 disables chunking entirely.
   local chunk_cap
   chunk_cap="${chunk_threshold_bytes:-100000}"
+
+  # These values are used in arithmetic contexts; reject anything non-numeric
+  # so it cannot be evaluated as an arithmetic expression.
+  if ! [[ "$diff_byte_cap" =~ ^[0-9]+$ ]]; then
+    utils::log_error "max_diff_bytes must be a non-negative integer."
+  fi
+  if ! [[ "$chunk_cap" =~ ^[0-9]+$ ]]; then
+    utils::log_error "chunk_threshold_bytes must be a non-negative integer."
+  fi
 
   local review_number commit_diff ai_response
   case "$git_provider" in
